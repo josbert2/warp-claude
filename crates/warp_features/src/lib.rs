@@ -604,6 +604,9 @@ pub enum FeatureFlag {
     // Enables a side panel conversation list view for AgentView mode.
     AgentViewConversationListView,
 
+    /// Sidebar panel listing Claude Code projects and resumable sessions.
+    ClaudeCodeProjectsSidebar,
+
     /// When enabled, the server will use message replacement + retroactive subtasks for
     /// summarization.
     SummarizationViaMessageReplacement,
@@ -966,7 +969,10 @@ pub const RELEASE_FLAGS: &[FeatureFlag] = &[
 ];
 
 /// Flags that we want to allow to switch at runtime (assuming RuntimeFeatureFlags is set)
-pub const RUNTIME_FEATURE_FLAGS: &[FeatureFlag] = &[FeatureFlag::LocalClaudeCodexChildHarnesses];
+pub const RUNTIME_FEATURE_FLAGS: &[FeatureFlag] = &[
+    FeatureFlag::LocalClaudeCodexChildHarnesses,
+    FeatureFlag::ClaudeCodeProjectsSidebar,
+];
 
 impl FeatureFlag {
     pub fn is_enabled(&self) -> bool {
@@ -1036,6 +1042,7 @@ impl FeatureFlag {
             CloudEnvironments => Some("Enables creating and managing Warp Environments via the CLI."),
             CreateEnvironmentSlashCommand => Some("Enables the /create environment slash command for setting up Warp Environments with custom configurations."),
             GlobalSearch => Some("Enables global search in the left panel"),
+            ClaudeCodeProjectsSidebar => Some("Sidebar panel listing Claude Code projects and resumable sessions."),
             BlocklistMarkdownTableRendering => {
                 Some("Enables rendering markdown tables inline in AI block list responses.")
             }

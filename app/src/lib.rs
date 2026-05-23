@@ -14,6 +14,7 @@ mod banner;
 mod billing;
 mod changelog_model;
 mod chip_configurator;
+pub(crate) mod claude_code;
 mod cloud_object;
 mod code;
 mod code_review;

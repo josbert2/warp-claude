@@ -7,6 +7,7 @@ mod crash_recovery;
 pub(crate) mod free_tier_limit_hit_modal;
 pub mod global_search;
 pub(crate) mod launch_modal;
+pub(crate) mod claude_code_panel;
 pub(crate) mod left_panel;
 pub(crate) mod onboarding;
 pub(crate) mod openwarp_launch_modal;
@@ -3837,6 +3838,7 @@ impl Workspace {
                 },
                 LeftPanelDisplayedTab::WarpDrive => ToolPanelView::WarpDrive,
                 LeftPanelDisplayedTab::ConversationListView => ToolPanelView::ConversationListView,
+                LeftPanelDisplayedTab::ClaudeCodeProjects => ToolPanelView::ClaudeCodeProjects,
             };
             lp.restore_active_view_from_snapshot(active_view, ctx);
             lp.set_active_pane_group(pane_group.clone(), &self.working_directories_model, ctx);
@@ -5982,6 +5984,34 @@ impl Workspace {
                     },
                     ctx,
                 );
+            }
+            LeftPanelEvent::OpenClaudeCodeProject { path } => {
+                let slug = crate::claude_code::discovery::project_slug(path);
+                let cmd = format!(
+                    "tmux new-session -s {slug} \"claude -c\" 2>/dev/null || tmux attach-session -t {slug}"
+                );
+                self.open_directory_in_new_tab(path.clone(), ctx);
+                self.active_tab_pane_group().clone().update(ctx, |pg, pg_ctx| {
+                    if let Some(tv) = pg.active_session_view(pg_ctx) {
+                        tv.update(pg_ctx, |t, t_ctx| {
+                            t.set_pending_command(&cmd, t_ctx);
+                        });
+                    }
+                });
+            }
+            LeftPanelEvent::OpenClaudeCodeSession { path, session_id } => {
+                let slug = crate::claude_code::discovery::project_slug(path);
+                let cmd = format!(
+                    "tmux new-session -s {slug} \"claude --resume {session_id}\" 2>/dev/null || tmux attach-session -t {slug}"
+                );
+                self.open_directory_in_new_tab(path.clone(), ctx);
+                self.active_tab_pane_group().clone().update(ctx, |pg, pg_ctx| {
+                    if let Some(tv) = pg.active_session_view(pg_ctx) {
+                        tv.update(pg_ctx, |t, t_ctx| {
+                            t.set_pending_command(&cmd, t_ctx);
+                        });
+                    }
+                });
             }
         }
     }
@@ -17917,6 +17947,7 @@ impl Workspace {
                         ToolPanelView::GlobalSearch { .. } => "Global search",
                         ToolPanelView::WarpDrive => "Warp Drive",
                         ToolPanelView::ConversationListView => "Agent conversations",
+                        ToolPanelView::ClaudeCodeProjects => "Claude Code Projects",
                     }
                 } else {
                     "Tools panel"
@@ -17971,6 +18002,7 @@ impl Workspace {
                 ToolPanelView::GlobalSearch { .. } => "Global search",
                 ToolPanelView::WarpDrive => "Warp Drive",
                 ToolPanelView::ConversationListView => "Agent conversations",
+                ToolPanelView::ClaudeCodeProjects => "Claude Code Projects",
             }
         } else {
             "Tools panel"
@@ -20955,6 +20987,9 @@ impl Workspace {
         }
         if WarpDriveSettings::is_warp_drive_enabled(ctx) {
             views.push(ToolPanelView::WarpDrive);
+        }
+        if FeatureFlag::ClaudeCodeProjectsSidebar.is_enabled() {
+            views.push(ToolPanelView::ClaudeCodeProjects);
         }
         views
     }

@@ -50,6 +50,9 @@ use crate::util::openable_file_type::FileTarget;
 use crate::workspace::view::conversation_list::view::{
     ConversationListView, Event as ConversationListViewEvent,
 };
+use crate::workspace::view::claude_code_panel::{
+    ClaudeCodePanelEvent, ClaudeCodePanelView,
+};
 use crate::workspace::view::global_search::view::{
     Event as GlobalSearchViewEvent, GlobalSearchEntryFocus, GlobalSearchView,
 };
@@ -68,6 +71,7 @@ struct MouseStateHandles {
     global_search_button: MouseStateHandle,
     warp_drive_button: MouseStateHandle,
     conversation_list_view_button: MouseStateHandle,
+    claude_code_projects_button: MouseStateHandle,
 }
 
 #[derive(Clone, Debug)]
@@ -76,6 +80,7 @@ pub enum LeftPanelAction {
     GlobalSearch { entry_focus: GlobalSearchEntryFocus },
     WarpDrive,
     ConversationListView,
+    ClaudeCodeProjects,
 }
 
 #[allow(clippy::large_enum_variant)]
@@ -95,6 +100,13 @@ pub enum LeftPanelEvent {
         conversation_title: String,
         terminal_view_id: Option<warpui::EntityId>,
     },
+    OpenClaudeCodeProject {
+        path: std::path::PathBuf,
+    },
+    OpenClaudeCodeSession {
+        path: std::path::PathBuf,
+        session_id: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,6 +115,7 @@ pub enum ToolPanelView {
     GlobalSearch { entry_focus: GlobalSearchEntryFocus },
     WarpDrive,
     ConversationListView,
+    ClaudeCodeProjects,
 }
 
 /// Encapsulates the active view state to enforce that all mutations go through
@@ -170,6 +183,7 @@ pub struct LeftPanelView {
     close_button_mouse_state: MouseStateHandle,
     warp_drive_view: ViewHandle<DrivePanel>,
     conversation_list_view: ViewHandle<ConversationListView>,
+    claude_code_panel_view: ViewHandle<ClaudeCodePanelView>,
     active_view: active_view_state::ActiveViewState,
     toolbelt_buttons: Vec<ToolbeltButtonConfig>,
     active_pane_group: Option<WeakViewHandle<PaneGroup>>,
@@ -214,9 +228,24 @@ impl LeftPanelView {
         };
         let warp_drive_view = ctx.add_typed_action_view(DrivePanel::new);
         let conversation_list_view = ctx.add_typed_action_view(ConversationListView::new);
+        let claude_code_panel_view = ctx.add_typed_action_view(|ctx| {
+            ClaudeCodePanelView::new(Default::default(), ctx)
+        });
 
         ctx.subscribe_to_view(&warp_drive_view, |_me, _, event, ctx| {
             ctx.emit(LeftPanelEvent::WarpDrive(event.clone()));
+        });
+
+        ctx.subscribe_to_view(&claude_code_panel_view, |_me, _, event, ctx| match event {
+            ClaudeCodePanelEvent::OpenProject { path } => {
+                ctx.emit(LeftPanelEvent::OpenClaudeCodeProject { path: path.clone() });
+            }
+            ClaudeCodePanelEvent::OpenSession { path, session_id } => {
+                ctx.emit(LeftPanelEvent::OpenClaudeCodeSession {
+                    path: path.clone(),
+                    session_id: session_id.clone(),
+                });
+            }
         });
 
         ctx.subscribe_to_view(&conversation_list_view, |_me, _, event, ctx| match event {
@@ -327,6 +356,7 @@ impl LeftPanelView {
             close_button_mouse_state: Default::default(),
             warp_drive_view,
             conversation_list_view,
+            claude_code_panel_view,
             active_view: active_view_state::new(active_view),
             toolbelt_buttons,
             active_pane_group: None,
@@ -454,6 +484,18 @@ impl LeftPanelView {
                     active_icon: Some(Icon::Conversation),
                     tooltip_text: "Agent conversations".to_string(),
                     action: LeftPanelAction::ConversationListView,
+                    render_with_active_state: false,
+                    tooltip_keybinding: toolbelt_tooltip_keybinding(&tooltip_keybinding_names, ctx),
+                    tooltip_keybinding_names,
+                }
+            }
+            ToolPanelView::ClaudeCodeProjects => {
+                let tooltip_keybinding_names = vec![];
+                ToolbeltButtonConfig {
+                    icon: Icon::ClaudeLogo,
+                    active_icon: None,
+                    tooltip_text: "Claude Code Projects".to_string(),
+                    action: LeftPanelAction::ClaudeCodeProjects,
                     render_with_active_state: false,
                     tooltip_keybinding: toolbelt_tooltip_keybinding(&tooltip_keybinding_names, ctx),
                     tooltip_keybinding_names,
@@ -717,6 +759,9 @@ impl LeftPanelView {
                     view.on_left_panel_focused(ctx);
                 });
             }
+            ToolPanelView::ClaudeCodeProjects => {
+                ctx.focus(&self.claude_code_panel_view);
+            }
         }
     }
 
@@ -869,6 +914,9 @@ impl LeftPanelView {
                 LeftPanelAction::ConversationListView => {
                     self.active_view.get() == ToolPanelView::ConversationListView
                 }
+                LeftPanelAction::ClaudeCodeProjects => {
+                    self.active_view.get() == ToolPanelView::ClaudeCodeProjects
+                }
             };
         }
     }
@@ -1010,6 +1058,9 @@ impl LeftPanelView {
                 active_view_state::set(self, ToolPanelView::ConversationListView, ctx);
                 send_telemetry_from_ctx!(TelemetryEvent::ConversationListViewOpened, ctx);
             }
+            LeftPanelAction::ClaudeCodeProjects => {
+                active_view_state::set(self, ToolPanelView::ClaudeCodeProjects, ctx);
+            }
         }
     }
 
@@ -1109,6 +1160,7 @@ impl View for LeftPanelView {
                 }
                 ToolPanelView::WarpDrive => ctx.focus(&self.warp_drive_view),
                 ToolPanelView::ConversationListView => ctx.focus(&self.conversation_list_view),
+                ToolPanelView::ClaudeCodeProjects => ctx.focus(&self.claude_code_panel_view),
             }
         }
     }
@@ -1123,6 +1175,7 @@ impl View for LeftPanelView {
             self.mouse_state_handles
                 .conversation_list_view_button
                 .clone(),
+            self.mouse_state_handles.claude_code_projects_button.clone(),
         ];
 
         // If there is only one button in the toolbelt row,
@@ -1180,6 +1233,9 @@ impl View for LeftPanelView {
             .finish(),
             ToolPanelView::ConversationListView => {
                 Shrinkable::new(1.0, ChildView::new(&self.conversation_list_view).finish()).finish()
+            }
+            ToolPanelView::ClaudeCodeProjects => {
+                Shrinkable::new(1.0, ChildView::new(&self.claude_code_panel_view).finish()).finish()
             }
         };
 
